@@ -1,3 +1,6 @@
+import math
+
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -98,10 +101,58 @@ class ShuttleStatusView(APIView):
         return Response(ShuttleSerializer(shuttle).data, status=status.HTTP_200_OK)
 
 
+def _parse_positive_int(raw_value: str | None, default: int, *, minimum: int = 1, maximum: int = 100) -> int:
+    try:
+        parsed = int(str(raw_value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(parsed, maximum))
+
+
+def _query_paginated_movements(request) -> tuple[list[dict], dict]:
+    """Return filtered, paginated movement logs and pagination metadata without N+1 queries."""
+    action = (request.query_params.get("action") or "").strip().upper()
+    search = (request.query_params.get("q") or "").strip()
+    page_size = _parse_positive_int(
+        request.query_params.get("page_size"), default=10, minimum=1, maximum=50
+    )
+    requested_page = _parse_positive_int(
+        request.query_params.get("page"), default=1, minimum=1, maximum=10_000
+    )
+
+    qs = MovementLog.objects.select_related("performed_by").order_by("-created_at", "-id")
+    if action in (MovementLog.Action.LOAD, MovementLog.Action.UNLOAD):
+        qs = qs.filter(action=action)
+    if search:
+        qs = qs.filter(
+            Q(pallet_number__icontains=search)
+            | Q(barcode__icontains=search)
+            | Q(item_name__icontains=search)
+            | Q(location_code__icontains=search)
+            | Q(performed_by__username__icontains=search)
+        )
+
+    total_count = qs.count()
+    total_pages = max(1, math.ceil(total_count / page_size))
+    page = min(requested_page, total_pages)
+    offset = (page - 1) * page_size
+    rows = list(qs[offset : offset + page_size])
+
+    pagination = {
+        "page": page,
+        "page_size": page_size,
+        "total_count": total_count,
+        "total_pages": total_pages,
+        "has_next": page < total_pages,
+        "has_previous": page > 1,
+    }
+    return MovementLogSerializer(rows, many=True).data, pagination
+
+
 class AuditorDashboardView(APIView):
     permission_classes = [IsAuditorOrAdminRole]
 
-    def get(self, _request):
+    def get(self, request):
         ensure_base_warehouse_state()
         sync_today_snapshot()
 
@@ -117,9 +168,7 @@ class AuditorDashboardView(APIView):
             .select_related("location", "loaded_by")
             .order_by("location__row", "location__column")
         )
-        recent_movements = MovementLog.objects.select_related("performed_by").order_by(
-            "-created_at"
-        )[:15]
+        recent_movements, movements_pagination = _query_paginated_movements(request)
 
         return Response(
             {
@@ -129,7 +178,22 @@ class AuditorDashboardView(APIView):
                 },
                 "history_7d": OccupancySnapshotSerializer(history_7d, many=True).data,
                 "active_pallets": PalletSerializer(active_pallets, many=True).data,
-                "recent_movements": MovementLogSerializer(recent_movements, many=True).data,
+                "recent_movements": recent_movements,
+                "movements_pagination": movements_pagination,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class AuditorMovementsView(APIView):
+    permission_classes = [IsAuditorOrAdminRole]
+
+    def get(self, request):
+        results, pagination = _query_paginated_movements(request)
+        return Response(
+            {
+                "results": results,
+                "pagination": pagination,
             },
             status=status.HTTP_200_OK,
         )

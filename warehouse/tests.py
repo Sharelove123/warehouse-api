@@ -211,3 +211,58 @@ class WarehouseApiTests(TestCase):
             )
             self.assertEqual(StorageLocation.objects.count(), 25)
             self.assertEqual(Shuttle.objects.count(), 1)
+
+    def test_auditor_movements_pagination_and_filters(self):
+        # Technician cannot query movements directly
+        self._auth_as(self.technician)
+        self.assertEqual(
+            self.client.get("/api/auditor/movements/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Create 4 movements (3 LOADs, 1 UNLOAD)
+        for idx, code in enumerate(["B1", "C1", "D1"], start=1):
+            self.client.post(
+                "/api/warehouse/load/",
+                {
+                    "pallet_number": f"PLT-MOVE-{idx}",
+                    "barcode": f"8800000{idx}",
+                    "item_name": f"Gearbox {idx}",
+                    "quantity": idx * 2,
+                    "destination": code,
+                },
+                format="json",
+            )
+        self.client.post(
+            "/api/warehouse/unload/",
+            {"location": "C1"},
+            format="json",
+        )
+
+        self._auth_as(self.auditor)
+        page1 = self.client.get("/api/auditor/movements/?page=1&page_size=2")
+        self.assertEqual(page1.status_code, status.HTTP_200_OK)
+        body1 = page1.json()
+        self.assertEqual(len(body1["results"]), 2)
+        self.assertEqual(body1["pagination"]["total_count"], 4)
+        self.assertEqual(body1["pagination"]["total_pages"], 2)
+        self.assertTrue(body1["pagination"]["has_next"])
+        self.assertFalse(body1["pagination"]["has_previous"])
+        self.assertEqual(body1["results"][0]["action"], "UNLOAD")
+        self.assertEqual(body1["results"][0]["location_code"], "C1")
+
+        page2 = self.client.get("/api/auditor/movements/?page=2&page_size=2")
+        body2 = page2.json()
+        self.assertEqual(len(body2["results"]), 2)
+        self.assertFalse(body2["pagination"]["has_next"])
+        self.assertTrue(body2["pagination"]["has_previous"])
+
+        # Action filter
+        unloads = self.client.get("/api/auditor/movements/?action=UNLOAD")
+        self.assertEqual(unloads.json()["pagination"]["total_count"], 1)
+        self.assertEqual(unloads.json()["results"][0]["pallet_number"], "PLT-MOVE-2")
+
+        # Search filter by pallet number or cell
+        filtered = self.client.get("/api/auditor/movements/?action=LOAD&q=PLT-MOVE-3")
+        self.assertEqual(filtered.json()["pagination"]["total_count"], 1)
+        self.assertEqual(filtered.json()["results"][0]["location_code"], "D1")

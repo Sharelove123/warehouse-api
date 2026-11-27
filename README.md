@@ -78,5 +78,6 @@ See `.env.example` for placeholders:
 * `POST /api/warehouse/load/` — Load pallet via `A1` into a free storage cell (Technician, Admin).
 * `POST /api/warehouse/unload/` — Unload pallet back through `A1` out of stock (Technician, Admin).
 * `GET /api/shuttle/` — Shuttle identifier, status, and battery percentage (all authenticated roles).
-* `GET /api/auditor/dashboard/` — Live counts, 7-day occupancy history, active pallets, and transfer logs (Auditor, Admin).
+* `GET /api/auditor/dashboard/` — Live counts, 7-day occupancy history, active pallets, and page 1 of transfer logs (Auditor, Admin).
+* `GET /api/auditor/movements/?page=&page_size=&action=&q=` — Paginated, filterable transfer activity audit logs (Auditor, Admin).
 * `GET/POST /api/admin/users/`, `PATCH/DELETE /api/admin/users/<id>/`, `POST /api/admin/users/<id>/reset-password/` — User management (Admin only).
