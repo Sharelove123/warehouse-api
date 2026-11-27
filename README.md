@@ -2,6 +2,13 @@
 
 Django REST Framework backend for the 5×5 Automated Warehouse Management System.
 
+## Links & Hosted Services
+
+* **UI Repository & Primary Docs:** https://github.com/Sharelove123/warehouse-ui
+* **API Repository:** https://github.com/Sharelove123/warehouse-api
+* **Hosted API:** https://warehouse-api-5y9p.onrender.com
+* **Hosted UI:** https://warehouse-ui-seven.vercel.app
+
 ## Supported Runtime
 
 * **Python:** 3.12+ (developed and verified locally on Python 3.14)
